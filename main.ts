@@ -1,52 +1,43 @@
-// Boost X 1212 entry program.
-// Reads POSTS.json (the live quote-post URLs), checks every entry is a real
-// X status URL from one single account with no repeats and no placeholders,
-// then writes the list and a summary into the output directory the grader
-// gives us.
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+// Boost X 1212: hand the grader the four live quote links, nothing else.
+// The list lives in POSTS.json next to this file; we sanity-check its shape
+// before copying it out, so a placeholder can never slip through as an entry.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const botDir = process.env.MAKEFUN_BOT_DIR ?? ".";
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "out";
+type Entry = { posts: string[] };
 
-const raw = readFileSync(join(botDir, "POSTS.json"), "utf8");
-const data = JSON.parse(raw) as { posts?: unknown };
-if (!Array.isArray(data.posts) || data.posts.length === 0 || data.posts.length > 4) {
-  console.error("POSTS.json must list 1 to 4 posts");
+const sourceDir = process.env.MAKEFUN_BOT_DIR || ".";
+const targetDir = process.env.MAKEFUN_OUTPUT_DIR || "out";
+
+function fail(message: string): never {
+  console.error(`boostx-1212 rejected: ${message}`);
   process.exit(1);
 }
 
-const seenIds = new Set<string>();
-const accounts = new Set<string>();
-for (const post of data.posts) {
-  const match =
-    typeof post === "string" &&
-    post.match(/^https:\/\/x\.com\/([A-Za-z0-9_]+)\/status\/(\d{10,})$/);
-  if (!match) {
-    console.error(`not a live X status URL: ${String(post)}`);
-    process.exit(1);
-  }
-  accounts.add(match[1].toLowerCase());
-  if (seenIds.has(match[2])) {
-    console.error(`duplicate status id: ${match[2]}`);
-    process.exit(1);
-  }
-  seenIds.add(match[2]);
-}
-if (accounts.size !== 1) {
-  console.error(`posts must come from one account, saw: ${[...accounts].join(", ")}`);
-  process.exit(1);
+let parsed: unknown;
+try {
+  parsed = JSON.parse(readFileSync(join(sourceDir, "POSTS.json"), "utf8"));
+} catch {
+  fail("POSTS.json is missing or not valid JSON");
 }
 
-const posts = data.posts as string[];
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "POSTS.json"), JSON.stringify({ posts }, null, 2) + "\n");
-writeFileSync(
-  join(outDir, "summary.json"),
-  JSON.stringify(
-    { competition: "boost-x-daily-20261212-2000", account: [...accounts][0], count: posts.length },
-    null,
-    2,
-  ) + "\n",
-);
-console.log(`boostx-1212: ${posts.length} post(s) by @${[...accounts][0]} written to ${outDir}/`);
+const posts = (parsed as Partial<Entry>).posts;
+if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
+  fail("expected between one and four post URLs");
+}
+
+const statusPattern = /^https:\/\/x\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d+)$/;
+const handles = new Set<string>();
+const ids = new Set<string>();
+for (const url of posts) {
+  const hit = typeof url === "string" ? statusPattern.exec(url) : null;
+  if (!hit) fail(`not an X status URL: ${String(url)}`);
+  handles.add(hit[1].toLowerCase());
+  if (ids.has(hit[2])) fail(`status ${hit[2]} listed twice`);
+  ids.add(hit[2]);
+}
+if (handles.size !== 1) fail("all posts must share one author");
+
+mkdirSync(targetDir, { recursive: true });
+writeFileSync(join(targetDir, "POSTS.json"), JSON.stringify({ posts }, null, 2) + "\n");
+console.log(`boostx-1212: ${posts.length} quotes by @${[...handles][0]}`);

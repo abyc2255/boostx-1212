@@ -40,4 +40,11 @@ if (handles.size !== 1) fail("all posts must share one author");
 
 mkdirSync(targetDir, { recursive: true });
 writeFileSync(join(targetDir, "POSTS.json"), JSON.stringify({ posts }, null, 2) + "\n");
-console.log(`boostx-1212: ${posts.length} quotes by @${[...handles][0]}`);
+const summary = {
+  competition: "boost-x-daily-20261212-2000",
+  author: [...handles][0],
+  quotes: posts.length,
+  statusIds: [...ids].sort(),
+};
+writeFileSync(join(targetDir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
+console.log(`boostx-1212: ${posts.length} quotes by @${summary.author}`);
